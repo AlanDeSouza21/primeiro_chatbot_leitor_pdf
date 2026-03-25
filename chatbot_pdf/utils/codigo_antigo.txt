@@ -1,0 +1,73 @@
+from langchain_classic.chains import ConversationChain           # ← novo caminho
+from langchain_classic.memory import ConversationBufferMemory
+
+# Opção B: Forma moderna recomendada (Runnable + LangGraph ou LCEL)
+# (mais flexível, recomendada para projetos novos)
+from langchain_core.messages import HumanMessage, AIMessage
+from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
+from langchain_core.runnables import RunnableWithMessageHistory
+from langchain_huggingface import HuggingFaceEndpoint, ChatHuggingFace  # ou HuggingFacePipeline
+
+# Função que cria um banco vetorial a partir de textos (chunks)
+def create_vectorstore(chunks):
+    
+    # 🔍 O que essa linha faz de verdade?
+    #Ela apenas instancia (cria) um objeto da classe HuggingFaceEmbeddings, que por padrão:
+    #Usa um modelo de embeddings da Hugging Face (geralmente local ou público)
+    #Não precisa de API key na maioria dos casos
+    embeddings = HuggingFaceEmbeddings()
+    
+    # Cria o banco vetorial FAISS a partir dos textos (chunks)
+    # Cada texto será transformado em um vetor numérico (embedding)
+    # e armazenado para buscas futuras (ex: similaridade semântica)
+    vectorstore = FAISS.from_texts(
+        texts=chunks,        # lista de textos (ex: pedaços de um PDF)
+        embedding=embeddings # modelo que transforma texto em vetor
+    )
+
+    # Retorna o banco vetorial criado
+    return vectorstore
+
+# carrega o modelo e utiliza a vectore store para fazer o ranqueamento dos chunks de texto mais próximos daquilo que a pergunta do usuario estará procurando, além de definir a memória da conversação 
+#def create_conversation_chain(vectorstore):
+#    llm = HuggingFaceEmbeddings()
+
+def create_conversation_chain(vectorstore):
+    # Carrega um modelo local com transformers + pipeline
+    pipe = pipeline(
+        "text-generation",
+        model="TinyLlama/TinyLlama-1.1B-Chat-v1.0",     # modelo pequeno para teste
+        # model="meta-llama/Llama-2-7b-chat-hf",        # se tiver login + GPU
+        # model="microsoft/Phi-3-mini-4k-instruct",     # outra boa opção pequena
+        max_new_tokens=512,
+        temperature=0.7,
+        do_sample=True,
+        device=0 if torch.cuda.is_available() else -1,  # 0 = GPU, -1 = CPU
+        # token="hf_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"     # só se for modelo gated
+    )
+
+# Wrappa o pipeline no formato que o LangChain entende
+    llm = HuggingFacePipeline(pipeline=pipe)
+
+    # Configura memória de conversa (essencial para chat)
+    memory = ConversationBufferMemory(
+        memory_key="chat_history", 
+        return_messages=True   # formato de mensagens (HumanMessage / AIMessage)
+    )
+
+    # (Opcional mas muito recomendado) Prompt customizado para conversa
+    # from langchain.prompts import ChatPromptTemplate, MessagesPlaceholder
+    # prompt = ChatPromptTemplate.from_messages([
+    #     ("system", "Você é um assistente útil e educado."),
+    #     MessagesPlaceholder(variable_name="chat_history"),
+    #     ("human", "{input}"),
+    # ])
+
+    conversation = ConversationChain(
+        llm=llm,
+        memory=memory,
+        # prompt=prompt,               # descomente se usar prompt customizado
+        verbose=True                 # para debuggar o que está acontecendo
+    )
+
+    return conversation
